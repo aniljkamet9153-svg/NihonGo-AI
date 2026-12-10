@@ -1,0 +1,6 @@
+{
+  "name": "Japanese Master AI",
+  "description": "Anime-inspired Japanese language learning academy in Hindi with Hiragana, Katakana, Kanji, Grammar, Vocabulary, Adventure Map, JLPT Prep, Sakura Coins, and Gemini AI Sensei.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

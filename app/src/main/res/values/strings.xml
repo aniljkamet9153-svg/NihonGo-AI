@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Japanese Master AI</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_learn">Academy</string>
+    <string name="nav_adventure">Adventure</string>
+    <string name="nav_sensei">AI Sensei</string>
+    <string name="nav_rewards">Rewards</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="watch_ad_earn_coins">Watch Ad &amp; Earn 10 Sakura Coins</string>
+    <string name="sakura_coins_label">Sakura Coins</string>
+    <string name="offline_banner_title">Offline Study Mode</string>
+    <string name="offline_banner_subtitle">Downloaded lessons, Kana, Kanji, Grammar, and Vocabulary work offline. Live Gemini AI Sensei and Rewarded Ads require internet.</string>
+</resources>

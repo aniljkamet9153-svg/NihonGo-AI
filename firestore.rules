@@ -1,0 +1,928 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidJlpt(level) {
+      return level is string && level in ['N5', 'N4', 'N3', 'N2', 'N1'];
+    }
+
+    function isValidCommunityJlpt(level) {
+      return level is string && level in ['ALL', 'N5', 'N4', 'N3', 'N2', 'N1'];
+    }
+
+    function isValidCategory(cat) {
+      return cat is string && cat in [
+        'HIRAGANA', 'KATAKANA', 'KANJI', 'GRAMMAR',
+        'VOCABULARY', 'SPEAKING', 'LISTENING', 'READING', 'WRITING', 'JLPT'
+      ];
+    }
+
+    // --- SERVER-SIDE USER ACCOUNT & AGE HELPERS ---
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserProfile() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function userProfileData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isAccountActive() {
+      return hasUserProfile() &&
+             (!('accountStatus' in userProfileData()) || userProfileData().accountStatus == 'ACTIVE');
+    }
+
+    function isMinorUser() {
+      return hasUserProfile() &&
+             ('minorAccount' in userProfileData()) &&
+             userProfileData().minorAccount == true;
+    }
+
+    function isAdultActiveUser() {
+      return isAccountActive() && !isMinorUser();
+    }
+
+    // --- COMMUNITY ROLE & MEMBERSHIP HELPERS ---
+    function communityDocPath(communityId) {
+      return /databases/$(database)/documents/communities/$(communityId);
+    }
+
+    function memberDocPath(communityId, uid) {
+      return /databases/$(database)/documents/communities/$(communityId)/members/$(uid);
+    }
+
+    function isCommunityMember(communityId) {
+      return isSignedIn() && exists(memberDocPath(communityId, request.auth.uid));
+    }
+
+    function myMemberData(communityId) {
+      return get(memberDocPath(communityId, request.auth.uid)).data;
+    }
+
+    function isCommunityOwner(communityId) {
+      return isCommunityMember(communityId) && myMemberData(communityId).role == 'OWNER';
+    }
+
+    function isCommunityModerator(communityId) {
+      return isCommunityMember(communityId) && myMemberData(communityId).role == 'MODERATOR';
+    }
+
+    function isCommunityStaff(communityId) {
+      return isCommunityMember(communityId) &&
+             myMemberData(communityId).role in ['OWNER', 'MODERATOR'];
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('googleDisplayName' in data) || data.googleDisplayName == null || (data.googleDisplayName is string && data.googleDisplayName.size() <= 80)) &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('dateOfBirth' in data) || data.dateOfBirth == null || (data.dateOfBirth is string && data.dateOfBirth.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+             (!('birthYear' in data) || data.birthYear == null || (data.birthYear is int && data.birthYear >= 1900 && data.birthYear <= 2030)) &&
+             (!('minorAccount' in data) || data.minorAccount is bool) &&
+             (!('learningLanguage' in data) || (data.learningLanguage is string && data.learningLanguage in ['Hindi', 'English', 'Hindi + English'])) &&
+             (!('experienceLevel' in data) || (data.experienceLevel is string && data.experienceLevel in ['COMPLETE_BEGINNER', 'BASIC', 'INTERMEDIATE', 'ADVANCED'])) &&
+             (!('profileCompleted' in data) || data.profileCompleted is bool) &&
+             (!('accountStatus' in data) || (data.accountStatus is string && data.accountStatus in ['ACTIVE', 'SUSPENDED'])) &&
+             isValidJlpt(data.jlptLevel) &&
+             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+             data.sakuraCoins is int && data.sakuraCoins >= 0 && data.sakuraCoins <= 1000000 &&
+             data.hearts is int && data.hearts >= 0 && data.hearts <= 5 &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 5 && data.dailyGoalMinutes <= 120 &&
+             data.dailyXpEarned is int && data.dailyXpEarned >= 0 && data.dailyXpEarned <= 100000 &&
+             data.unlockedWorlds is int && data.unlockedWorlds >= 1 && data.unlockedWorlds <= 8 &&
+             data.lessonsCompletedCount is int && data.lessonsCompletedCount >= 0 && data.lessonsCompletedCount <= 5000 &&
+             data.wordsLearnedCount is int && data.wordsLearnedCount >= 0 && data.wordsLearnedCount <= 50000 &&
+             (!('lastStudyDate' in data) || data.lastStudyDate == null || (data.lastStudyDate is string && data.lastStudyDate.size() <= 20)) &&
+             (!('lastDailyRewardDate' in data) || data.lastDailyRewardDate == null || (data.lastDailyRewardDate is string && data.lastDailyRewardDate.size() <= 20)) &&
+             data.childDirectedAds is bool &&
+             // Minors must ALWAYS keep childDirectedAds enabled
+             (!('minorAccount' in data) || data.minorAccount == false || data.childDirectedAds == true) &&
+             data.adConsentGiven is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserMembership(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.communityId is string && isValidId(data.communityId) &&
+             data.communityName is string && data.communityName.size() >= 1 && data.communityName.size() <= 80 &&
+             data.visibility is string && data.visibility in ['PUBLIC', 'PRIVATE'] &&
+             data.role is string && data.role in ['OWNER', 'MODERATOR', 'MEMBER'] &&
+             data.lastReadAtMs is int && data.lastReadAtMs >= 0 &&
+             isValidTimestamp(data.joinedAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLessonProgress(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 80 &&
+             isValidCategory(data.category) &&
+             isValidJlpt(data.jlptLevel) &&
+             data.unlocked is bool &&
+             data.completed is bool &&
+             data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100 &&
+             data.xpRewarded is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCoinTransaction(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.txType is string && data.txType in ['EARN', 'SPEND'] &&
+             data.amount is int && data.amount >= 1 && data.amount <= 500 &&
+             data.balanceAfter is int && data.balanceAfter >= 0 && data.balanceAfter <= 1000000 &&
+             data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 140 &&
+             data.source is string && data.source in [
+               'LESSON_UNLOCK', 'REWARDED_AD', 'DAILY_REWARD',
+               'MISSION_BONUS', 'WELCOME_BONUS', 'QUIZ_REWARD'
+             ] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSavedWord(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.wordId is string && data.wordId.size() >= 1 && data.wordId.size() <= 80 &&
+             data.favorite is bool &&
+             data.masteryLevel is int && data.masteryLevel >= 0 && data.masteryLevel <= 5 &&
+             data.mistakeCount is int && data.mistakeCount >= 0 && data.mistakeCount <= 10000 &&
+             data.nextReviewAtMs is int && data.nextReviewAtMs >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.role is string && data.role in ['user', 'model'] &&
+             data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 40 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMission(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.missionId is string && data.missionId.size() >= 1 && data.missionId.size() <= 80 &&
+             data.period is string && data.period in ['DAILY', 'WEEKLY', 'ACHIEVEMENT'] &&
+             data.progress is int && data.progress >= 0 && data.progress <= 100000 &&
+             data.target is int && data.target >= 1 && data.target <= 100000 &&
+             data.claimed is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             isValidJlpt(data.jlptLevel) &&
+             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             data.visibleOnLeaderboard is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommunity(data) {
+      return data.communityId is string && isValidId(data.communityId) &&
+             data.name is string && data.name.size() >= 3 && data.name.size() <= 60 &&
+             data.nameNormalized is string && data.nameNormalized.size() >= 3 && data.nameNormalized.size() <= 60 &&
+             data.description is string && data.description.size() >= 10 && data.description.size() <= 400 &&
+             data.language is string && data.language in ['Hindi', 'Japanese', 'English', 'Hindi + Japanese'] &&
+             data.category is string && data.category in [
+               'JLPT Study', 'Beginners (N5)', 'Grammar & Kanji',
+               'Daily Conversation', 'Anime & Culture', 'Travel in Japan'
+             ] &&
+             isValidCommunityJlpt(data.jlptLevel) &&
+             data.visibility is string && data.visibility in ['PUBLIC', 'PRIVATE'] &&
+             data.rulesText is string && data.rulesText.size() >= 10 && data.rulesText.size() <= 600 &&
+             data.ownerId is string && isValidId(data.ownerId) &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+             (!('inviteCode' in data) || data.inviteCode == null || (data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 16)) &&
+             data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 100000 &&
+             (!('lastMessageText' in data) || data.lastMessageText == null || (data.lastMessageText is string && data.lastMessageText.size() <= 160)) &&
+             (!('lastMessageSender' in data) || data.lastMessageSender == null || (data.lastMessageSender is string && data.lastMessageSender.size() <= 60)) &&
+             data.lastMessageAtMs is int && data.lastMessageAtMs >= 0 &&
+             data.minorSafe is bool &&
+             data.status is string && data.status in ['ACTIVE', 'CLOSED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommunityInvite(data, code) {
+      return data.inviteCode is string && data.inviteCode == code &&
+             data.inviteCode.size() >= 6 && data.inviteCode.size() <= 16 &&
+             data.communityId is string && isValidId(data.communityId) &&
+             data.communityName is string && data.communityName.size() >= 3 && data.communityName.size() <= 60 &&
+             data.ownerId is string && data.ownerId == request.auth.uid &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCommunityMember(data, communityId, uid) {
+      return data.userId is string && data.userId == uid &&
+             data.communityId is string && data.communityId == communityId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.role is string && data.role in ['OWNER', 'MODERATOR', 'MEMBER'] &&
+             data.mutedUntilMs is int && data.mutedUntilMs >= 0 &&
+             data.warningCount is int && data.warningCount >= 0 && data.warningCount <= 100 &&
+             (!('joinedViaCode' in data) || data.joinedViaCode == null || (data.joinedViaCode is string && data.joinedViaCode.size() <= 16)) &&
+             (!('lastMessageAt' in data) || data.lastMessageAt == null || isValidTimestamp(data.lastMessageAt)) &&
+             isValidTimestamp(data.joinedAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // STRICTLY TEXT-ONLY MESSAGE VALIDATION (no media/attachment fields allowed)
+    function isValidCommunityMessage(data, communityId, messageId) {
+      return data.messageId is string && data.messageId == messageId &&
+             data.communityId is string && data.communityId == communityId &&
+             data.senderId is string && isValidId(data.senderId) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             (!('senderPhotoUrl' in data) || data.senderPhotoUrl == null || (data.senderPhotoUrl is string && data.senderPhotoUrl.size() <= 500)) &&
+             data.senderRole is string && data.senderRole in ['OWNER', 'MODERATOR', 'MEMBER'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             data.deleted is bool &&
+             (!('deletedBy' in data) || data.deletedBy == null || (data.deletedBy is string && data.deletedBy.size() <= 128)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidJoinRequest(data, communityId, uid) {
+      return data.userId is string && data.userId == uid &&
+             data.communityId is string && data.communityId == communityId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.jlptLevel is string && isValidJlpt(data.jlptLevel) &&
+             (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 200)) &&
+             data.status is string && data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidModerationReport(data, reportId) {
+      return data.reportId is string && data.reportId == reportId &&
+             data.reporterId is string && data.reporterId == request.auth.uid &&
+             data.targetType is string && data.targetType in ['MESSAGE', 'USER', 'COMMUNITY'] &&
+             data.communityId is string && isValidId(data.communityId) &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             (!('targetUserId' in data) || data.targetUserId == null || (data.targetUserId is string && data.targetUserId.size() <= 128)) &&
+             data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 100 &&
+             (!('details' in data) || data.details == null || (data.details is string && data.details.size() <= 400)) &&
+             data.status == 'OPEN' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidBlockedUser(data, userId, blockedUserId) {
+      return data.userId is string && data.userId == userId &&
+             data.blockedUserId is string && data.blockedUserId == blockedUserId &&
+             data.blockedUserId != userId &&
+             data.blockedDisplayName is string && data.blockedDisplayName.size() >= 1 && data.blockedDisplayName.size() <= 60 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- USER PROFILE & SUBCOLLECTIONS ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'jlptLevel', 'xp', 'sakuraCoins',
+                         'hearts', 'streakDays', 'dailyGoalMinutes', 'dailyXpEarned',
+                         'unlockedWorlds', 'lessonsCompletedCount', 'wordsLearnedCount',
+                         'childDirectedAds', 'adConsentGiven', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'googleDisplayName', 'email', 'displayName', 'photoUrl',
+                         'dateOfBirth', 'birthYear', 'minorAccount', 'learningLanguage',
+                         'experienceLevel', 'profileCompleted', 'accountStatus',
+                         'jlptLevel', 'xp', 'sakuraCoins',
+                         'hearts', 'streakDays', 'dailyGoalMinutes', 'dailyXpEarned',
+                         'unlockedWorlds', 'lessonsCompletedCount', 'wordsLearnedCount',
+                         'lastStudyDate', 'lastDailyRewardDate', 'childDirectedAds',
+                         'adConsentGiven', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().sakuraCoins <= 50 &&
+                       (!('accountStatus' in incoming()) || incoming().accountStatus == 'ACTIVE') &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       // Immutable account status & age fields once set (prevents bypassing age restrictions!)
+                       (!('accountStatus' in existing()) || incoming().accountStatus == existing().accountStatus) &&
+                       (!('dateOfBirth' in existing()) || existing().dateOfBirth == null || incoming().dateOfBirth == existing().dateOfBirth) &&
+                       (!('birthYear' in existing()) || existing().birthYear == null || incoming().birthYear == existing().birthYear) &&
+                       (!('minorAccount' in existing()) || existing().dateOfBirth == null || incoming().minorAccount == existing().minorAccount) && (
+                         // Action 1: First-time onboarding completion (only allowed when dateOfBirth was not previously set)
+                         (
+                           (!('dateOfBirth' in existing()) || existing().dateOfBirth == null) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'googleDisplayName', 'email', 'photoUrl',
+                             'dateOfBirth', 'birthYear', 'minorAccount', 'learningLanguage',
+                             'experienceLevel', 'jlptLevel', 'dailyGoalMinutes',
+                             'profileCompleted', 'accountStatus', 'childDirectedAds', 'updatedAt'
+                           ]) &&
+                           incoming().profileCompleted == true &&
+                           incoming().dateOfBirth is string &&
+                           incoming().birthYear is int &&
+                           incoming().minorAccount is bool
+                         ) ||
+                         // Action 2: Profile & settings update (cannot change DOB, birthYear, minorAccount, or accountStatus)
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'photoUrl', 'jlptLevel', 'learningLanguage',
+                           'experienceLevel', 'dailyGoalMinutes',
+                           'childDirectedAds', 'adConsentGiven', 'updatedAt'
+                         ]) ||
+                         // Action 3: Study progress & gamification update (bounded single-step delta)
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'xp', 'hearts', 'streakDays', 'dailyXpEarned', 'unlockedWorlds',
+                             'lessonsCompletedCount', 'wordsLearnedCount', 'lastStudyDate', 'updatedAt'
+                           ]) &&
+                           incoming().xp >= existing().xp &&
+                           incoming().xp <= existing().xp + 500
+                         ) ||
+                         // Action 4: Coin balance mutation (bounded single-transaction delta <= 100)
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'sakuraCoins', 'lastDailyRewardDate', 'updatedAt'
+                           ]) &&
+                           incoming().sakuraCoins >= existing().sakuraCoins - 100 &&
+                           incoming().sakuraCoins <= existing().sakuraCoins + 100
+                         ) ||
+                         // Action 5: Combined lesson reward (XP + coins + streak)
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'xp', 'sakuraCoins', 'hearts', 'streakDays', 'dailyXpEarned',
+                             'unlockedWorlds', 'lessonsCompletedCount', 'wordsLearnedCount',
+                             'lastStudyDate', 'updatedAt'
+                           ]) &&
+                           incoming().xp >= existing().xp &&
+                           incoming().xp <= existing().xp + 500 &&
+                           incoming().sakuraCoins >= existing().sakuraCoins - 100 &&
+                           incoming().sakuraCoins <= existing().sakuraCoins + 100
+                         )
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Subcollection: User's Joined Communities Index
+      match /memberships/{communityId} {
+        allow get: if isOwner(userId) && isValidId(communityId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(communityId) &&
+                         incoming().communityId == communityId &&
+                         incoming().keys().hasAll([
+                           'userId', 'communityId', 'communityName', 'visibility',
+                           'role', 'lastReadAtMs', 'joinedAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'communityId', 'communityName', 'visibility',
+                           'role', 'lastReadAtMs', 'joinedAt', 'updatedAt'
+                         ]) &&
+                         isValidUserMembership(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(communityId) &&
+                         isValidUserMembership(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().communityId == existing().communityId &&
+                         incoming().joinedAt == existing().joinedAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'communityName', 'role', 'lastReadAtMs', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(communityId);
+      }
+
+      // Subcollection: Lesson Progress
+      match /lessonProgress/{lessonId} {
+        allow get: if isOwner(userId) && isValidId(lessonId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(lessonId) &&
+                         incoming().lessonId == lessonId &&
+                         incoming().keys().hasAll([
+                           'userId', 'lessonId', 'category', 'jlptLevel',
+                           'unlocked', 'completed', 'bestScore', 'xpRewarded',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'lessonId', 'category', 'jlptLevel',
+                           'unlocked', 'completed', 'bestScore', 'xpRewarded',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidLessonProgress(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(lessonId) &&
+                         isValidLessonProgress(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().lessonId == existing().lessonId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!existing().xpRewarded || incoming().xpRewarded == true) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'unlocked', 'completed', 'bestScore', 'xpRewarded', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(lessonId);
+      }
+
+      // Subcollection: Immutable Sakura Coin Transaction Ledger
+      match /coinTransactions/{txId} {
+        allow get: if isOwner(userId) && isValidId(txId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(txId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'txType', 'amount', 'balanceAfter',
+                           'reason', 'source', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'txType', 'amount', 'balanceAfter',
+                           'reason', 'source', 'createdAt'
+                         ]) &&
+                         isValidCoinTransaction(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(txId);
+      }
+
+      // Subcollection: Saved & Spaced Repetition Vocabulary
+      match /savedWords/{wordId} {
+        allow get: if isOwner(userId) && isValidId(wordId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(wordId) &&
+                         incoming().wordId == wordId &&
+                         incoming().keys().hasAll([
+                           'userId', 'wordId', 'favorite', 'masteryLevel',
+                           'mistakeCount', 'nextReviewAtMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'wordId', 'favorite', 'masteryLevel',
+                           'mistakeCount', 'nextReviewAtMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSavedWord(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(wordId) &&
+                         isValidSavedWord(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().wordId == existing().wordId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'favorite', 'masteryLevel', 'mistakeCount', 'nextReviewAtMs', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(wordId);
+      }
+
+      // Subcollection: AI Sensei Chat History
+      match /chatMessages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['userId', 'role', 'mode', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'role', 'mode', 'text', 'createdAt']) &&
+                         isValidChatMessage(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      // Subcollection: Missions & Achievements
+      match /missions/{missionId} {
+        allow get: if isOwner(userId) && isValidId(missionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(missionId) &&
+                         incoming().missionId == missionId &&
+                         incoming().keys().hasAll([
+                           'userId', 'missionId', 'period', 'progress',
+                           'target', 'claimed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'missionId', 'period', 'progress',
+                           'target', 'claimed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMission(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(missionId) &&
+                         isValidMission(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().missionId == existing().missionId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (!existing().claimed || incoming().claimed == true) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'progress', 'claimed', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(missionId);
+      }
+    }
+
+    // --- PUBLIC NON-PII LEADERBOARD ---
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && resource.data.visibleOnLeaderboard == true;
+      allow list: if isSignedIn() && resource.data.visibleOnLeaderboard == true;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'jlptLevel', 'xp',
+                         'streakDays', 'visibleOnLeaderboard', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'jlptLevel', 'xp',
+                         'streakDays', 'visibleOnLeaderboard', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLeaderboardEntry(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidLeaderboardEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'jlptLevel', 'xp', 'streakDays', 'visibleOnLeaderboard', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- WORLD CHAT: PRIVATE INVITE CODE LOOKUP (DIRECT GET ONLY, NEVER LISTABLE) ---
+    match /communityInvites/{inviteCode} {
+      allow get: if isAdultActiveUser() && isValidId(inviteCode);
+      allow list: if false;
+
+      allow create: if isAdultActiveUser() &&
+                       isValidId(inviteCode) &&
+                       incoming().keys().hasAll([
+                         'inviteCode', 'communityId', 'communityName', 'ownerId', 'active', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'inviteCode', 'communityId', 'communityName', 'ownerId', 'active', 'createdAt'
+                       ]) &&
+                       isValidCommunityInvite(incoming(), inviteCode);
+
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // --- WORLD CHAT: COMMUNITIES ---
+    match /communities/{communityId} {
+      // Public communities readable by signed-in users; Private communities readable ONLY by members (or owner)
+      allow get: if isSignedIn() &&
+                    isValidId(communityId) && (
+                      resource.data.visibility == 'PUBLIC' ||
+                      resource.data.ownerId == request.auth.uid ||
+                      isCommunityMember(communityId)
+                    );
+
+      // List queries must explicitly filter visibility == 'PUBLIC' (minors must also filter minorSafe == true or read only minorSafe)
+      allow list: if isSignedIn() &&
+                     resource.data.visibility == 'PUBLIC' &&
+                     (!isMinorUser() || resource.data.minorSafe == true);
+
+      // Only verified adult active accounts can create communities
+      allow create: if isAdultActiveUser() &&
+                       isValidId(communityId) &&
+                       incoming().communityId == communityId &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().memberCount == 1 &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().keys().hasAll([
+                         'communityId', 'name', 'nameNormalized', 'description', 'language',
+                         'category', 'jlptLevel', 'visibility', 'rulesText', 'ownerId',
+                         'ownerName', 'memberCount', 'lastMessageAtMs', 'minorSafe',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'communityId', 'name', 'nameNormalized', 'description', 'language',
+                         'category', 'jlptLevel', 'visibility', 'rulesText', 'ownerId',
+                         'ownerName', 'inviteCode', 'memberCount', 'lastMessageText',
+                         'lastMessageSender', 'lastMessageAtMs', 'minorSafe',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCommunity(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(communityId) &&
+                       isValidCommunity(incoming()) &&
+                       incoming().communityId == existing().communityId &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // 1. Owner updates community metadata, rules, visibility, or closes community
+                         (
+                           isCommunityOwner(communityId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'nameNormalized', 'description', 'language', 'category',
+                             'jlptLevel', 'visibility', 'rulesText', 'inviteCode', 'minorSafe',
+                             'status', 'updatedAt'
+                           ])
+                         ) ||
+                         // 2. Member updates recent message preview when posting (bounded)
+                         (
+                           isCommunityMember(communityId) &&
+                           existing().status == 'ACTIVE' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'lastMessageText', 'lastMessageSender', 'lastMessageAtMs', 'updatedAt'
+                           ])
+                         ) ||
+                         // 3. Member count delta (+/- 1) on join/leave/removal
+                         (
+                           isAccountActive() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'memberCount', 'updatedAt'
+                           ]) &&
+                           (
+                             incoming().memberCount == existing().memberCount + 1 ||
+                             incoming().memberCount == existing().memberCount - 1
+                           )
+                         )
+                       );
+
+      allow delete: if (isCommunityOwner(communityId) || (isSignedIn() && existing().ownerId == request.auth.uid)) && isValidId(communityId);
+
+      // --- SUBCOLLECTION: COMMUNITY MEMBERS & ROLES ---
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(memberUid) &&
+                      (memberUid == request.auth.uid || isCommunityMember(communityId));
+        allow list: if isCommunityMember(communityId);
+
+        allow create: if isAccountActive() &&
+                         isValidId(memberUid) &&
+                         incoming().keys().hasAll([
+                           'userId', 'communityId', 'displayName', 'role',
+                           'mutedUntilMs', 'warningCount', 'joinedAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'communityId', 'displayName', 'photoUrl', 'role',
+                           'mutedUntilMs', 'warningCount', 'joinedViaCode', 'lastMessageAt',
+                           'joinedAt', 'updatedAt'
+                         ]) &&
+                         isValidCommunityMember(incoming(), communityId, memberUid) &&
+                         incoming().mutedUntilMs == 0 &&
+                         incoming().warningCount == 0 && (
+                           // Case A: Creator initializing themselves as OWNER (works in batch or sequential write)
+                           (
+                             memberUid == request.auth.uid &&
+                             isAdultActiveUser() &&
+                             incoming().role == 'OWNER' &&
+                             getAfter(communityDocPath(communityId)).data.ownerId == request.auth.uid
+                           ) ||
+                           // Case B: User joining a PUBLIC active community as MEMBER (minors only allowed in minorSafe public rooms)
+                           (
+                             memberUid == request.auth.uid &&
+                             incoming().role == 'MEMBER' &&
+                             get(communityDocPath(communityId)).data.status == 'ACTIVE' &&
+                             get(communityDocPath(communityId)).data.visibility == 'PUBLIC' &&
+                             (!isMinorUser() || get(communityDocPath(communityId)).data.minorSafe == true)
+                           ) ||
+                           // Case C: Adult user joining a PRIVATE active community with exact valid inviteCode
+                           (
+                             memberUid == request.auth.uid &&
+                             isAdultActiveUser() &&
+                             incoming().role == 'MEMBER' &&
+                             get(communityDocPath(communityId)).data.status == 'ACTIVE' &&
+                             get(communityDocPath(communityId)).data.visibility == 'PRIVATE' &&
+                             'joinedViaCode' in incoming() &&
+                             incoming().joinedViaCode is string &&
+                             incoming().joinedViaCode == get(communityDocPath(communityId)).data.inviteCode
+                           ) ||
+                           // Case D: OWNER or MODERATOR approving a private join request for another user
+                           (
+                             isCommunityStaff(communityId) &&
+                             incoming().role == 'MEMBER' &&
+                             exists(/databases/$(database)/documents/communities/$(communityId)/joinRequests/$(memberUid))
+                           )
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(memberUid) &&
+                         isValidCommunityMember(incoming(), communityId, memberUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().communityId == existing().communityId &&
+                         incoming().joinedAt == existing().joinedAt && (
+                           // 1. Member updating their own displayName/photoUrl/lastMessageAt (CANNOT touch role, mutedUntilMs, warningCount!)
+                           (
+                             memberUid == request.auth.uid &&
+                             incoming().role == existing().role &&
+                             incoming().mutedUntilMs == existing().mutedUntilMs &&
+                             incoming().warningCount == existing().warningCount &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'displayName', 'photoUrl', 'lastMessageAt', 'updatedAt'
+                             ])
+                           ) ||
+                           // 2. OWNER promoting/demoting MODERATOR or muting/warning non-owner member
+                           (
+                             isCommunityOwner(communityId) &&
+                             memberUid != request.auth.uid &&
+                             existing().role != 'OWNER' &&
+                             incoming().role in ['MODERATOR', 'MEMBER'] &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'role', 'mutedUntilMs', 'warningCount', 'updatedAt'
+                             ])
+                           ) ||
+                           // 3. MODERATOR muting or warning a regular MEMBER (cannot touch roles or staff!)
+                           (
+                             isCommunityModerator(communityId) &&
+                             existing().role == 'MEMBER' &&
+                             incoming().role == 'MEMBER' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'mutedUntilMs', 'warningCount', 'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(memberUid) && (
+                           // Member leaving on their own (owner cannot orphan community by leaving without deleting)
+                           (memberUid == request.auth.uid && existing().role != 'OWNER') ||
+                           // Owner removing any non-owner member (or cleaning up when closing)
+                           (isCommunityOwner(communityId) && (existing().role != 'OWNER' || get(communityDocPath(communityId)).data.status == 'CLOSED')) ||
+                           // Moderator removing a regular MEMBER
+                           (isCommunityModerator(communityId) && existing().role == 'MEMBER')
+                         );
+      }
+
+      // --- SUBCOLLECTION: TEXT-ONLY COMMUNITY MESSAGES ---
+      match /messages/{messageId} {
+        // Private & public community messages are ONLY readable by verified members
+        allow get, list: if isCommunityMember(communityId);
+
+        allow create: if isAccountActive() &&
+                         isCommunityMember(communityId) &&
+                         isValidId(messageId) &&
+                         get(communityDocPath(communityId)).data.status == 'ACTIVE' &&
+                         // Minor safeguard: minors can only post in PUBLIC minorSafe communities
+                         (!isMinorUser() || (
+                           get(communityDocPath(communityId)).data.visibility == 'PUBLIC' &&
+                           get(communityDocPath(communityId)).data.minorSafe == true
+                         )) &&
+                         // Verify sender is NOT currently muted
+                         (
+                           myMemberData(communityId).mutedUntilMs == 0 ||
+                           myMemberData(communityId).mutedUntilMs < request.time.toMillis()
+                         ) &&
+                         // Server-side anti-spam rate limit (at least 2 seconds between messages)
+                         (
+                           !('lastMessageAt' in myMemberData(communityId)) ||
+                           myMemberData(communityId).lastMessageAt == null ||
+                           request.time >= myMemberData(communityId).lastMessageAt + duration.value(2, 's')
+                         ) &&
+                         // Strict sender & role match against verified server membership
+                         incoming().senderId == request.auth.uid &&
+                         incoming().senderRole == myMemberData(communityId).role &&
+                         incoming().deleted == false &&
+                         // STRICTLY TEXT-ONLY WHITELIST: rejects any image/video/audio/file/sticker fields
+                         incoming().keys().hasAll([
+                           'messageId', 'communityId', 'senderId', 'senderName',
+                           'senderRole', 'text', 'deleted', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'messageId', 'communityId', 'senderId', 'senderName',
+                           'senderPhotoUrl', 'senderRole', 'text', 'deleted', 'createdAt'
+                         ]) &&
+                         isValidCommunityMessage(incoming(), communityId, messageId);
+
+        // Authorized soft-delete only (cannot edit text of existing messages)
+        allow update: if isCommunityMember(communityId) &&
+                         isValidId(messageId) &&
+                         incoming().messageId == existing().messageId &&
+                         incoming().communityId == existing().communityId &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().senderName == existing().senderName &&
+                         incoming().senderRole == existing().senderRole &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().deleted == true &&
+                         incoming().deletedBy == request.auth.uid &&
+                         incoming().text == '[Message removed]' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'deletedBy', 'text']) && (
+                           existing().senderId == request.auth.uid ||
+                           isCommunityStaff(communityId)
+                         );
+
+        allow delete: if isCommunityMember(communityId) && (
+                           existing().senderId == request.auth.uid ||
+                           isCommunityStaff(communityId)
+                         );
+      }
+
+      // --- SUBCOLLECTION: PRIVATE JOIN REQUESTS ---
+      match /joinRequests/{requestUid} {
+        allow get: if isSignedIn() && isValidId(requestUid) &&
+                      (requestUid == request.auth.uid || isCommunityStaff(communityId));
+        allow list: if isCommunityStaff(communityId);
+
+        // Only adult active users can request to join private communities
+        allow create: if isAdultActiveUser() &&
+                         requestUid == request.auth.uid &&
+                         isValidId(requestUid) &&
+                         incoming().status == 'PENDING' &&
+                         incoming().keys().hasAll([
+                           'userId', 'communityId', 'displayName', 'jlptLevel',
+                           'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'communityId', 'displayName', 'jlptLevel',
+                           'note', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidJoinRequest(incoming(), communityId, requestUid);
+
+        allow update: if isCommunityStaff(communityId) &&
+                         isValidId(requestUid) &&
+                         isValidJoinRequest(incoming(), communityId, requestUid) &&
+                         incoming().userId == existing().userId &&
+                         incoming().communityId == existing().communityId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().status in ['APPROVED', 'REJECTED'] &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(requestUid) &&
+                         (requestUid == request.auth.uid || isCommunityStaff(communityId));
+      }
+    }
+
+    // --- SAFETY REPORTS ---
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && resource.data.reporterId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.reporterId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().keys().hasAll([
+                         'reportId', 'reporterId', 'targetType', 'communityId',
+                         'targetId', 'reason', 'status', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'reportId', 'reporterId', 'targetType', 'communityId',
+                         'targetId', 'targetUserId', 'reason', 'details', 'status', 'createdAt'
+                       ]) &&
+                       isValidModerationReport(incoming(), reportId);
+
+      allow update, delete: if false;
+    }
+
+    // --- USER BLOCKED LIST ---
+    match /blockedUsers/{userId}/users/{blockedUserId} {
+      allow get: if isOwner(userId) && isValidId(blockedUserId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(blockedUserId) &&
+                       incoming().keys().hasAll(['userId', 'blockedUserId', 'blockedDisplayName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'blockedUserId', 'blockedDisplayName', 'createdAt']) &&
+                       isValidBlockedUser(incoming(), userId, blockedUserId);
+
+      allow update: if false;
+      allow delete: if isOwner(userId) && isValidId(blockedUserId);
+    }
+  }
+}

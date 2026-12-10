@@ -1,0 +1,359 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated learner profile with onboarding metadata, age-appropriate flags, gamification stats, Sakura Coins, and ad safety settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "googleDisplayName": { "type": "string", "description": "Original Google account display name." },
+        "email": { "type": "string", "description": "Verified Google account email (private)." },
+        "displayName": { "type": "string", "description": "Learner chosen profile display name." },
+        "photoUrl": { "type": "string", "description": "Optional avatar photo URL." },
+        "dateOfBirth": { "type": "string", "description": "Private ISO date YYYY-MM-DD (immutable once set)." },
+        "birthYear": { "type": "integer", "description": "Private birth year derived from DOB (immutable once set)." },
+        "minorAccount": { "type": "boolean", "description": "Private age-restriction flag (<18 years, immutable once set)." },
+        "learningLanguage": { "type": "string", "enum": ["Hindi", "English", "Hindi + English"] },
+        "experienceLevel": { "type": "string", "enum": ["COMPLETE_BEGINNER", "BASIC", "INTERMEDIATE", "ADVANCED"] },
+        "profileCompleted": { "type": "boolean", "description": "Whether first-time profile onboarding is completed." },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "jlptLevel": { "type": "string", "enum": ["N5", "N4", "N3", "N2", "N1"] },
+        "xp": { "type": "integer", "description": "Total earned XP points." },
+        "sakuraCoins": { "type": "integer", "description": "Current Sakura Coin balance." },
+        "hearts": { "type": "integer", "description": "Remaining hearts (0 to 5)." },
+        "streakDays": { "type": "integer", "description": "Consecutive study days." },
+        "dailyGoalMinutes": { "type": "integer", "description": "Daily study goal in minutes." },
+        "dailyXpEarned": { "type": "integer", "description": "XP earned today." },
+        "unlockedWorlds": { "type": "integer", "description": "Number of unlocked adventure worlds (1 to 8)." },
+        "lessonsCompletedCount": { "type": "integer", "description": "Count of completed lessons." },
+        "wordsLearnedCount": { "type": "integer", "description": "Count of learned vocabulary words." },
+        "lastStudyDate": { "type": "string", "description": "ISO date YYYY-MM-DD of last study activity." },
+        "lastDailyRewardDate": { "type": "string", "description": "ISO date YYYY-MM-DD of last daily reward claim." },
+        "childDirectedAds": { "type": "boolean", "description": "COPPA/age-appropriate non-personalized ad setting." },
+        "adConsentGiven": { "type": "boolean", "description": "Whether user reviewed ad privacy disclosure." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "jlptLevel",
+        "xp",
+        "sakuraCoins",
+        "hearts",
+        "streakDays",
+        "dailyGoalMinutes",
+        "dailyXpEarned",
+        "unlockedWorlds",
+        "lessonsCompletedCount",
+        "wordsLearnedCount",
+        "childDirectedAds",
+        "adConsentGiven",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Per-user index of joined World Chat communities and unread tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "communityId": { "type": "string" },
+        "communityName": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "role": { "type": "string", "enum": ["OWNER", "MODERATOR", "MEMBER"] },
+        "lastReadAtMs": { "type": "integer" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "communityId", "communityName", "visibility", "role", "lastReadAtMs", "joinedAt", "updatedAt"]
+    },
+    "LessonProgress": {
+      "title": "LessonProgress",
+      "description": "Per-lesson unlock, completion, score, and duplicate-XP guard.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "lessonId": { "type": "string" },
+        "category": { "type": "string", "enum": ["HIRAGANA", "KATAKANA", "KANJI", "GRAMMAR", "VOCABULARY", "SPEAKING", "LISTENING", "READING", "WRITING", "JLPT"] },
+        "jlptLevel": { "type": "string", "enum": ["N5", "N4", "N3", "N2", "N1"] },
+        "unlocked": { "type": "boolean" },
+        "completed": { "type": "boolean" },
+        "bestScore": { "type": "integer" },
+        "xpRewarded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "lessonId", "category", "jlptLevel", "unlocked", "completed", "bestScore", "xpRewarded", "createdAt", "updatedAt"]
+    },
+    "CoinTransaction": {
+      "title": "CoinTransaction",
+      "description": "Immutable Sakura Coin ledger entry preventing duplicate deductions or rewards.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "txType": { "type": "string", "enum": ["EARN", "SPEND"] },
+        "amount": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "reason": { "type": "string" },
+        "source": { "type": "string", "enum": ["LESSON_UNLOCK", "REWARDED_AD", "DAILY_REWARD", "MISSION_BONUS", "WELCOME_BONUS", "QUIZ_REWARD"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "txType", "amount", "balanceAfter", "reason", "source", "createdAt"]
+    },
+    "SavedWord": {
+      "title": "SavedWord",
+      "description": "User favorite vocabulary word and spaced repetition progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "wordId": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "masteryLevel": { "type": "integer" },
+        "mistakeCount": { "type": "integer" },
+        "nextReviewAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "wordId", "favorite", "masteryLevel", "mistakeCount", "nextReviewAtMs", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Saved conversation message with Gemini AI Sensei.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "mode": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "mode", "text", "createdAt"]
+    },
+    "MissionProgress": {
+      "title": "MissionProgress",
+      "description": "Daily, weekly, and achievement progress for a learner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "period": { "type": "string", "enum": ["DAILY", "WEEKLY", "ACHIEVEMENT"] },
+        "progress": { "type": "integer" },
+        "target": { "type": "integer" },
+        "claimed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "missionId", "period", "progress", "target", "claimed", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII leaderboard entry for XP ranking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "jlptLevel": { "type": "string", "enum": ["N5", "N4", "N3", "N2", "N1"] },
+        "xp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "visibleOnLeaderboard": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "jlptLevel", "xp", "streakDays", "visibleOnLeaderboard", "createdAt", "updatedAt"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Text-only World Chat Japanese learning community.",
+      "type": "object",
+      "properties": {
+        "communityId": { "type": "string" },
+        "name": { "type": "string" },
+        "nameNormalized": { "type": "string" },
+        "description": { "type": "string" },
+        "language": { "type": "string" },
+        "category": { "type": "string" },
+        "jlptLevel": { "type": "string", "enum": ["ALL", "N5", "N4", "N3", "N2", "N1"] },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "rulesText": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "memberCount": { "type": "integer" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageSender": { "type": "string" },
+        "lastMessageAtMs": { "type": "integer" },
+        "minorSafe": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "CLOSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "communityId", "name", "nameNormalized", "description", "language",
+        "category", "jlptLevel", "visibility", "rulesText", "ownerId",
+        "ownerName", "memberCount", "lastMessageAtMs", "minorSafe",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityInvite": {
+      "title": "CommunityInvite",
+      "description": "Non-listable direct invite-code lookup for joining private communities.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string" },
+        "communityId": { "type": "string" },
+        "communityName": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "communityId", "communityName", "ownerId", "active", "createdAt"]
+    },
+    "CommunityMember": {
+      "title": "CommunityMember",
+      "description": "Member role, moderation state, and rate-limit metadata inside a community.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "communityId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "MODERATOR", "MEMBER"] },
+        "mutedUntilMs": { "type": "integer" },
+        "warningCount": { "type": "integer" },
+        "joinedViaCode": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "communityId", "displayName", "role", "mutedUntilMs", "warningCount", "joinedAt", "updatedAt"]
+    },
+    "CommunityMessage": {
+      "title": "CommunityMessage",
+      "description": "Text-only real-time message in a World Chat community (no media fields permitted).",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string" },
+        "communityId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderPhotoUrl": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["OWNER", "MODERATOR", "MEMBER"] },
+        "text": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "deletedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "communityId", "senderId", "senderName", "senderRole", "text", "deleted", "createdAt"]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Access request to join a private community.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "communityId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "jlptLevel": { "type": "string" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "communityId", "displayName", "jlptLevel", "status", "createdAt", "updatedAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Safety report submitted for a message, user, or community.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string" },
+        "reporterId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["MESSAGE", "USER", "COMMUNITY"] },
+        "communityId": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetUserId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "reporterId", "targetType", "communityId", "targetId", "reason", "status", "createdAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "User-level block list entry hiding messages from blocked senders.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "blockedUserId": { "type": "string" },
+        "blockedDisplayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "blockedUserId", "blockedDisplayName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private learner profile, DOB/age safety flags, XP, Sakura Coins, streaks, and settings."
+    },
+    "/users/{userId}/memberships/{communityId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "User's joined communities and last-read timestamps."
+    },
+    "/users/{userId}/lessonProgress/{lessonId}": {
+      "schema": { "$ref": "#/entities/LessonProgress" },
+      "description": "Lesson unlock status, best quiz score, and XP reward lock."
+    },
+    "/users/{userId}/coinTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/CoinTransaction" },
+      "description": "Immutable Sakura Coin transaction ledger."
+    },
+    "/users/{userId}/savedWords/{wordId}": {
+      "schema": { "$ref": "#/entities/SavedWord" },
+      "description": "Favorite words and spaced repetition schedule."
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Persisted Gemini AI Sensei conversation history."
+    },
+    "/users/{userId}/missions/{missionId}": {
+      "schema": { "$ref": "#/entities/MissionProgress" },
+      "description": "Daily missions, weekly goals, and achievements."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII learner leaderboard entries."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "World Chat communities (public discoverable, private member-only)."
+    },
+    "/communityInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/CommunityInvite" },
+      "description": "Direct-get invite code resolution for private communities."
+    },
+    "/communities/{communityId}/members/{userId}": {
+      "schema": { "$ref": "#/entities/CommunityMember" },
+      "description": "Community membership roles (OWNER, MODERATOR, MEMBER) and mute/warning status."
+    },
+    "/communities/{communityId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CommunityMessage" },
+      "description": "Text-only real-time community messages (member-only read/write)."
+    },
+    "/communities/{communityId}/joinRequests/{userId}": {
+      "schema": { "$ref": "#/entities/JoinRequest" },
+      "description": "Pending access requests for private communities."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Community safety and content moderation reports."
+    },
+    "/blockedUsers/{userId}/users/{blockedUserId}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Per-user blocked senders list."
+    }
+  }
+}
